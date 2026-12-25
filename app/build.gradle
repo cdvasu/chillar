@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+// Release signing: keystore.properties and the .jks stay out of git.
+def signing = new Properties()
+def signingFile = rootProject.file('keystore.properties')
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'com.cdvasu.chillar'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.cdvasu.chillar'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    signingConfigs {
+        if (signingFile.exists()) release {
+            storeFile rootProject.file(signing.storeFile)
+            storePassword signing.storePassword
+            keyAlias signing.keyAlias
+            keyPassword signing.keyPassword
+        }
+    }
+    buildTypes { release { if (signingFile.exists()) signingConfig signingConfigs.release } }
+    testOptions { unitTests.includeAndroidResources = true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
