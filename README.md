@@ -4,7 +4,7 @@ A personal Android budget tracker. No login, no server, no ads, no paid service.
 
 - **Budget:** a monthly amount (₹16,000 by default) split into pots. It resets on a chosen day (the 24th).
 - **Daily pots:** whatever is unspent or overspent today is spread over the days left in the month.
-- **Accounts:** Spend, Savings and any you add. Add money, transfer between them, and spend from any of them. The monthly reset never touches account balances.
+- **Accounts:** Spend and Savings. The budget and all spending belong to Spend. Money goes in and out of Savings only by moving it from or to Spend. The monthly reset never touches account balances.
 
 ## Data
 

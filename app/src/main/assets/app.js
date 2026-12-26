@@ -45,10 +45,19 @@ const write=ops=>{
 };
 const meta=(k,v)=>({t:'meta',row:{k,v:String(v)}});
 const month=()=>G.months[G.months.length-1];
-const pots=()=>G.pots.filter(p=>!p.gone), accounts=()=>G.accounts.filter(a=>!a.gone);
+const pots=()=>G.pots.filter(p=>!p.gone), acct=id=>byId(G.accounts,id);
 const balance=(id,l=G.entries)=>sum(l,e=>(e.dst===id?e.amt:0)-(e.src===id?e.amt:0));
 const spent=(m,upto=1e9)=>sum(G.entries,e=>e.kind==='spend'&&e.day>=m.start&&e.day<m.end&&e.day<=upto?e.amt:0);
 
+// Only Spend and Savings exist. Data from older versions may hold more: their money moves to Spend.
+const tidy=()=>{
+  if(!ready)return;const ops=[];
+  starter().accounts.forEach(a=>{const old=acct(a.id);if(!old||old.gone)ops.push({t:'accounts',row:{...a,name:old?old.name:a.name}})});
+  G.accounts.forEach((a,i)=>{if(a.id==='spend'||a.id==='savings'||a.gone)return;const b=balance(a.id);
+    if(b)ops.push({t:'entries',row:{id:newId()+i,kind:'move',amt:Math.abs(b),src:b>0?a.id:'spend',dst:b>0?'spend':a.id,pot:null,note:'',day:today,made:Date.now()+i}});
+    ops.push({t:'accounts',row:{...a,gone:1}})});
+  if(ops.length)write(ops);
+};
 // budget resets by opening the next month; accounts are never touched
 const roll=()=>{
   if(!ready)return false;const add=[];let m=month();
@@ -88,9 +97,9 @@ home(){
     <div class="dark" data-k="dark"><div class="row sp"><span>Daily spend</span><p id="read"></p></div><svg id="chart" role="img" aria-label="Daily ${esc(p.name)} spending against the daily limit"></svg></div>`}
   return h+'</div><div><h3>Pots</h3>'+pots().map(potRow).join('')+'</div></div>'},
 money(){
-  const l=accounts(),k=['yel','dark'];
-  return head('All accounts',rs(sum(l,a=>balance(a.id))))+l.map((a,i)=>{const b=balance(a.id);return`<div class="acct" data-k="${k[i]||'paper'}"><button class="nm" data-act="acct" data-id="${esc(a.id)}">${esc(a.name)}</button><b>${rs(b)}</b><div class="row"><button data-act="add" data-id="${esc(a.id)}" data-k="paper" style="color:var(--ink)">Add</button>${l.length>1?`<button data-act="move" data-id="${esc(a.id)}" data-k="paper" style="color:var(--ink)">Transfer</button>`:''}</div></div>`}).join('')+
-  '<button class="wide" data-act="acct" data-k="paper">New account</button>'},
+  const card=(id,k,btns)=>`<div class="acct" data-k="${k}"><p class="nm">${esc(acct(id).name)}</p><b>${rs(balance(id))}</b><div class="row">${btns}</div></div>`,
+    btn=(act,t)=>`<button data-act="${act}" data-k="paper" style="color:var(--ink)">${t}</button>`;
+  return head('Total',rs(balance('spend')+balance('savings')))+card('spend','yel',btn('add','Add')+btn('save','Transfer'))+card('savings','dark',btn('unsave','Transfer to '+esc(acct('spend').name)))},
 log(){
   const i=shown===null?G.months.length-1:shown,m=G.months[i],l=G.entries.filter(e=>e.day>=m.start&&e.day<m.end).sort((a,b)=>b.day-a.day||b.made-a.made),nm=(t,id)=>esc(byId(G[t],id)?.name||'');
   let h=head(`${fmt(m.start)} to ${fmt(m.end-1)}`,rs(spent(m))+' spent',G.months.length>1?arrows('month',i>0,i<G.months.length-1,'month'):''),d;
@@ -145,39 +154,34 @@ let tt;
 const toast=(m,back)=>{undo=back||null;$('toast').firstElementChild.textContent=m;$('toast').lastElementChild.hidden=!back;$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,6000)};
 $('toast').lastElementChild.onclick=()=>{if(undo)write(undo);undo=null;$('toast').hidden=true;render()};
 
-/* ---------- the sheet: spend, add, move, account, restore ---------- */
+/* ---------- the sheet: spend, add, move, restore ---------- */
 let mode,edit=null;
-const FIELDS={spend:['amt','pot','src','note'],add:['amt','dst','note'],move:['amt','src','dst','note'],acct:['name'],newacct:['name','amt'],restore:[]};
+const FIELDS={spend:['amt','pot','note'],add:['amt','note'],move:['amt','note'],restore:[]};
+let route={}; // which accounts the open sheet takes from and gives to
 const pick=k=>document.querySelector(`#p-${k} input:checked`)?.value;
 const chips=(k,l,sel)=>{$('p-'+k).innerHTML=l.map(q=>`<label><input type="radio" name="${k}" value="${esc(q.id)}" ${q.id===sel?'checked':''}>${esc(q.name)}</label>`).join('')};
 const mark=()=>{document.querySelectorAll('.picks label').forEach(l=>l.dataset.k=l.firstElementChild.checked?'yel':'paper');preview()};
-const draft=()=>{const old=edit&&byId(G.entries,edit);return{id:edit||newId(),kind:mode,amt:num($('amt').value),src:mode==='add'?null:pick('src'),dst:mode==='spend'?null:pick('dst'),pot:mode==='spend'?pick('pot'):null,note:$('note').value.trim(),day:old?old.day:Math.min(day,today),made:old?old.made:Date.now()}};
+const draft=()=>{const old=edit&&byId(G.entries,edit);return{id:edit||newId(),kind:mode,amt:num($('amt').value),src:route.src||null,dst:route.dst||null,pot:mode==='spend'?pick('pot'):null,note:$('note').value.trim(),day:old?old.day:Math.min(day,today),made:old?old.made:Date.now()}};
 const problem=e=>{
   if(!(e.amt>0))return'Enter an amount';
-  if(e.kind==='move'){if(e.src===e.dst)return'Pick two different accounts';
-    const b=balance(e.src,G.entries.filter(q=>q.id!==e.id));if(e.amt>b)return`Only ${rs(Math.max(0,b))} in ${byId(G.accounts,e.src).name}`}
+  if(e.kind==='move'){const b=balance(e.src,G.entries.filter(q=>q.id!==e.id));if(e.amt>b)return`Only ${rs(Math.max(0,b))} in ${acct(e.src).name}`}
   return''};
 const preview=()=>{
   $('pv').textContent='';if(!['spend','add','move'].includes(mode))return;const e=draft();if(!(e.amt>0))return;
   const bad=problem(e);if(bad){$('pv').textContent=bad;return}
   const l=G.entries.filter(q=>q.id!==e.id).concat(e);
-  if(mode!=='spend'){$('pv').textContent=[e.src,e.dst].filter(Boolean).map(id=>`${byId(G.accounts,id).name} ${rs(balance(id,l))}`).join(', ');return}
+  if(mode!=='spend'){$('pv').textContent=[e.src,e.dst].filter(Boolean).map(id=>`${acct(id).name} ${rs(balance(id,l))}`).join(', ');return}
   const p=byId(G.pots,e.pot),m=month();if(e.day<m.start)return;const c=calc(p,e.day,l);
   $('pv').textContent=!p.daily?(c.rest<0?rs(-c.rest)+' over':rs(c.rest)+' left'):(c.left<-.4?rs(-c.left)+' over':rs(c.left)+' left')+(c.tomorrow===null?'':`, then ${rs(c.tomorrow)} a day`)};
 const sheet=(m,o={})=>{
   mode=m;edit=o.id||null;$('toast').hidden=true;
-  const a=accounts(),keep=(l,all,id)=>id&&!byId(l,id)?l.concat(byId(all,id)):l,first=id=>(a.find(q=>q.id!==id)||a[0]).id;
-  for(const f of['name','amt','pot','src','dst','note'])$('f-'+f).hidden=!FIELDS[m].includes(f);
-  $('dt').innerHTML={spend:'Spend',add:'Add money',move:'Transfer',acct:'Account',newacct:'New account',restore:'Restore'}[m]+(m==='spend'?` <small>${fmt(o.day??Math.min(day,today))}</small>`:'');
-  $('amtl').textContent=m==='newacct'?'Money in it now':'Amount';
-  $('amt').value=o.amt?plain(o.amt):'';$('note').value=o.note||'';$('name').value=o.name||'';
+  route=m==='spend'?{src:o.src||'spend'}:m==='add'?{dst:o.dst||'spend'}:{src:o.src,dst:o.dst};
+  for(const f of['amt','pot','note'])$('f-'+f).hidden=!FIELDS[m].includes(f);
+  $('dt').innerHTML={spend:'Spend',add:'Add money',move:m==='move'?esc(acct(o.src).name)+' to '+esc(acct(o.dst).name):'',restore:'Restore'}[m]+(m==='spend'?` <small>${fmt(o.day??Math.min(day,today))}</small>`:'');
+  $('amt').value=o.amt?plain(o.amt):'';$('note').value=o.note||'';
   $('msg').hidden=m!=='restore';$('msg').textContent=m==='restore'?'This replaces everything in the app with the backup you choose.':'';
-  if(m==='spend')chips('pot',keep(pots(),G.pots,o.pot),o.pot||(hero()||pots()[0]).id);
-  const src=o.src||(byId(a,'spend')||a[0]).id;
-  if(m==='spend'||m==='move')chips('src',keep(a,G.accounts,o.src),src);
-  if(m==='add'||m==='move')chips('dst',keep(a,G.accounts,o.dst),o.dst||(m==='move'?first(src):src));
+  if(m==='spend'){const l=pots(),old=o.pot&&!byId(l,o.pot)?[byId(G.pots,o.pot)]:[];chips('pot',l.concat(old),o.pot||(hero()||l[0]).id)}
   $('save').textContent=m==='restore'?'Choose file':'Save';
-  $('drop').hidden=!(m==='acct'&&a.length>1&&balance(edit)===0);
   if(!$('dlg').open)$('dlg').showModal();mark();
   const f=FIELDS[m][0];if(f&&!edit)$(f).focus()};
 $('form').onchange=mark;$('amt').oninput=preview;
@@ -185,16 +189,10 @@ $('close').onclick=()=>$('dlg').close();$('dlg').onclick=e=>{if(e.target===$('dl
 $('form').onsubmit=e=>{e.preventDefault();
   const done=ops=>{if(write(ops)){$('dlg').close();render()}};
   if(mode==='restore'){$('dlg').close();DB.restore();return}
-  if(mode==='acct'||mode==='newacct'){
-    const name=$('name').value.trim();if(!name){$('pv').textContent='Enter a name';$('name').focus();return}
-    if(mode==='acct')return done([{t:'accounts',row:{...byId(G.accounts,edit),name}}]);
-    const id=newId(),amt=$('amt').value.trim()?num($('amt').value):0;if(!(amt>=0)){$('pv').textContent='Check the amount';return}
-    return done([{t:'accounts',row:{id,name,pos:G.accounts.length,gone:0}},...(amt?[{t:'entries',row:{id:newId(),kind:'add',amt,src:null,dst:id,pot:null,note:'Opening balance',day:today,made:Date.now()}}]:[])])}
   tick();const q=draft(),bad=problem(q);if(bad){$('pv').textContent=bad;$('amt').focus();return}
   const p=q.pot&&byId(G.pots,q.pot);
   done([{t:'entries',row:q},...(p&&p.daily&&!edit?[meta('hero',p.id)]:[])]);
 };
-$('drop').onclick=()=>{const a=byId(G.accounts,edit);if(write([{t:'accounts',row:{...a,gone:1}}])){$('dlg').close();render();toast(a.name+' removed',[{t:'accounts',row:a}])}};
 
 /* ---------- actions ---------- */
 const ACT={
@@ -203,8 +201,7 @@ const ACT={
   month(id){shown=(shown===null?G.months.length-1:shown)+ +id;render()},
   now(){day=today;seen=null;render()},
   hero(id){seen=null;write([meta('hero',id)]);render()},
-  spend(id){sheet('spend',{pot:id})},add(id){sheet('add',{dst:id})},move(id){sheet('move',{src:id})},
-  acct(id){const a=id&&byId(G.accounts,id);sheet(a?'acct':'newacct',a||{})},
+  spend(id){sheet('spend',{pot:id})},add(){sheet('add')},save(){sheet('move',{src:'spend',dst:'savings'})},unsave(){sheet('move',{src:'savings',dst:'spend'})},
   edit(id){const e=byId(G.entries,id);sheet(e.kind,e)},
   del(id){const e=byId(G.entries,id);if(write([{t:'entries',del:id}])){render();toast('Deleted',[{t:'entries',row:e}])}},
   daily(id){const p=byId(G.pots,id);write([{t:'pots',row:{...p,daily:p.daily?0:1}}]);render();$('d-'+id)?.focus()},
@@ -237,8 +234,8 @@ const welcome=f=>{if(f)toast('New month. Budget is back to '+rs(+G.meta.budget))
 window.onShow=()=>{const was=today,f=tick();if((f||was!==today)&&!$('dlg').open)render();welcome(f)};
 window.onBack=()=>{if($('dlg').open){$('dlg').close();return true}if(ready&&view!=='home'){ACT.go('home');return true}return false};
 window.onBackup=m=>toast(m);
-window.onRestored=err=>{if(err){toast(err);return}load();view='home';day=today=real();shown=null;tick();render();toast('Backup restored')};
+window.onRestored=err=>{if(err){toast(err);return}load();view='home';day=today=real();tidy();shown=null;tick();render();toast('Backup restored')};
 setInterval(()=>{if(real()!==today)window.onShow()},30000);
 
-load();const f0=tick();render();welcome(f0);
+load();tidy();const f0=tick();render();welcome(f0);
 }

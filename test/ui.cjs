@@ -31,12 +31,13 @@ const eq = (a, b) => { assert.deepStrictEqual(a, b); console.log('ok  ', JSON.st
   await spend(50); eq([await left(), await food(), await t('.tm')], ['₹15,950', '₹150', 'Tomorrow ₹205.17 +₹5.17']);
   eq(await money(), ['₹15,950', '₹5,000']);
   // transfer: too much is refused, then a real one; budget unaffected
-  await p.click('.acct:nth-of-type(2) [data-act=move]'); await p.fill('#amt', '99999'); await p.click('#save'); eq(await t('#pv'), 'Only ₹15,950 in Spend');
+  await p.click('[data-act=save]'); eq(await t('#dt'), 'Spend to Savings'); await p.fill('#amt', '99999'); await p.click('#save'); eq(await t('#pv'), 'Only ₹15,950 in Spend');
   await p.fill('#amt', '2000'); eq(await t('#pv'), 'Spend ₹13,950, Savings ₹7,000'); await shot('3-transfer'); await p.click('#save');
   eq(await money(), ['₹13,950', '₹7,000']);
-  await p.locator('.acct').nth(1).locator('[data-act=add]').click(); await p.fill('#amt', '500'); await p.click('#save');
-  await p.click('[data-act=acct]:not(.nm)'); await p.fill('#name', 'Cash <b>'); await p.fill('#amt', '300'); await p.click('#save');
-  eq(await money(), ['₹13,950', '₹7,500', '₹300']); eq(await t('#view h2'), 'All accounts\n₹21,750'); await shot('4-accounts');
+  await p.click('[data-act=unsave]'); eq(await t('#dt'), 'Savings to Spend'); await p.fill('#amt', '7001'); await p.click('#save'); eq(await t('#pv'), 'Only ₹7,000 in Savings'); await p.fill('#amt', '100'); await p.click('#save');
+  await p.click('[data-act=add]'); await p.fill('#amt', '500'); await p.click('#save');
+  eq(await money(), ['₹14,550', '₹6,900']); eq(await t('#view h2'), 'Total\n₹21,450'); await shot('4-accounts');
+  eq(await p.locator('.acct').nth(1).locator('button').allInnerTexts(), ['Transfer to Spend']); eq(await p.getByText('New account').count(), 0);
   await tab('home'); eq(await left(), '₹15,950');
 
   await open('2026-11-25T09:00:00'); eq(await food(), '₹205.17');
@@ -54,5 +55,13 @@ const eq = (a, b) => { assert.deepStrictEqual(a, b); console.log('ok  ', JSON.st
   // unopened for months
   await open('2027-03-30T09:00:00'); eq(await left(), '₹16,000'); eq(data.months.length, 5); eq(await money(), before);
   for (const w of [320, 360, 900]) { await p.setViewportSize({ width: w, height: 700 }); for (const k of ['home', 'money', 'log', 'plan']) { await tab(k); assert((await p.evaluate(() => document.documentElement.scrollWidth)) <= w, k + w) } }
+  // data from version 1.1: an extra account, money spent from Savings, Savings removed
+  data.accounts.push({ id: 'cash', name: 'Cash', pos: 2, gone: 0 }, { id: 'card', name: 'Card', pos: 3, gone: 0 }); data.accounts.find(a => a.id === 'savings').gone = 1;
+  const d0 = data.months[4].start, old = { note: '', day: d0, made: 1 };
+  data.entries.push({ id: 'o1', kind: 'add', amt: 30000, src: null, dst: 'cash', pot: null, ...old }, { id: 'o2', kind: 'spend', amt: 5000, src: 'card', dst: null, pot: 'food', ...old }, { id: 'o3', kind: 'spend', amt: 1000, src: 'savings', dst: null, pot: 'food', ...old });
+  const was = before.map(x => +x.replace(/[^\d.-]/g, '')); await open('2027-03-30T09:00:00');
+  const inr = n => '₹' + n.toLocaleString('en-IN'); eq(await money(), [inr(was[0] + 250), inr(was[1] - 10)]);
+  await tab('log'); await p.click('[data-id=o3][data-act=edit]'); await p.fill('#amt', '20'); await p.click('#save'); eq(await money(), [inr(was[0] + 250), inr(was[1] - 20)]);
+  const n1 = data.entries.length; await open('2027-03-30T10:00:00'); eq(data.entries.length, n1);
   await b.close(); console.log('all passed');
 })().catch(e => { console.error(e); process.exit(1) });

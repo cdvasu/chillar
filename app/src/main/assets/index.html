@@ -14,15 +14,11 @@
 <dialog id="dlg" aria-labelledby="dt"><form id="form" data-k="paper">
 <div class="row sp"><h2 id="dt" style="font-size:28px"></h2><button type="button" id="close">Close</button></div>
 <p id="msg"></p>
-<label class="fld" id="f-name" data-k="fill"><small>Name</small><input id="name" maxlength="24" autocomplete="off"></label>
-<label class="fld" id="f-amt" data-k="fill"><small id="amtl">Amount</small><input id="amt" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+<label class="fld" id="f-amt" data-k="fill"><small>Amount</small><input id="amt" inputmode="decimal" autocomplete="off" placeholder="0"></label>
 <div id="f-pot"><small class="lbl">Pot</small><div class="row picks" id="p-pot"></div></div>
-<div id="f-src"><small class="lbl">From</small><div class="row picks" id="p-src"></div></div>
-<div id="f-dst"><small class="lbl">To</small><div class="row picks" id="p-dst"></div></div>
 <label class="fld" id="f-note" data-k="fill"><small>Note</small><input id="note" maxlength="40" autocomplete="off"></label>
 <p id="pv" aria-live="polite"></p>
 <button id="save" data-k="yel"></button>
-<button type="button" id="drop" class="wide">Remove account</button>
 </form></dialog>
 <div id="toast" class="row" data-k="dark" role="status" hidden><span></span><button>Undo</button></div>
 <script src="app.js"></script>
